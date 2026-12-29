@@ -49,7 +49,7 @@ export interface ComposerProps {
 const MAX_FIELD_HEIGHT = 168;
 
 // Fits the box to its text, rounded up to a whole pixel so a single line never shows a scrollbar, and
-// lets it scroll once the text is taller than the box may grow.
+// lets it scroll once the text is taller than the box may grow. `data-scrolls` tells forms.css so.
 export function fitHeight(field: HTMLTextAreaElement | null): void {
   if (!field) {
     return;
@@ -57,7 +57,9 @@ export function fitHeight(field: HTMLTextAreaElement | null): void {
   field.style.height = 'auto';
   const needed = Math.ceil(field.scrollHeight);
   field.style.height = `${Math.min(needed, MAX_FIELD_HEIGHT)}px`;
-  field.style.overflowY = needed > MAX_FIELD_HEIGHT ? 'auto' : 'hidden';
+  const scrolls = needed > MAX_FIELD_HEIGHT;
+  field.style.overflowY = scrolls ? 'auto' : 'hidden';
+  field.toggleAttribute('data-scrolls', scrolls);
 }
 
 // Stop leaves when the answer ends, whether the visitor stopped it or it ended on its own, and Send takes its
@@ -99,6 +101,7 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
     if (fieldRef.current) {
       fieldRef.current.style.height = '';
       fieldRef.current.style.overflowY = '';
+      fieldRef.current.removeAttribute('data-scrolls');
     }
   };
   return {
@@ -126,11 +129,18 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
   };
 }
 
-// Files pasted into the box join the question; the pasted text, if any, goes in the box as usual.
+// Whether the clipboard holds cells of a spreadsheet, as text and as an HTML table. An image copied from a page comes
+// with HTML too, without a table.
+function holdsCells(clipboard: DataTransfer): boolean {
+  return clipboard.types.includes('text/plain') && /<table[\s>]/i.test(clipboard.getData('text/html'));
+}
+
+// Files pasted into the box join the question; the pasted text, if any, goes in the box as usual. A spreadsheet
+// copies a picture of the cells beside their text, which stays out: the model would read the same table twice.
 function pasteHandler(attachments: Attachments | undefined) {
   return (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = [...event.clipboardData.files];
-    if (!attachments || files.length === 0) {
+    if (!attachments || files.length === 0 || holdsCells(event.clipboardData)) {
       return;
     }
     attachments.add(files);
